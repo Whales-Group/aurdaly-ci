@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          repository: Whales-Group/digitwhale_tide_web
+          repository: Whales-Group/digitwhale_aurdaly_web
           token: ${{ secrets.SOURCE_REPO_PAT }}
           ref: ${{ github.event.client_payload.source_sha || inputs.source_sha }}
           persist-credentials: false
@@ -131,7 +131,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          repository: Whales-Group/digitwhale_tide_web
+          repository: Whales-Group/digitwhale_aurdaly_web
           token: ${{ secrets.SOURCE_REPO_PAT }}
           ref: ${{ github.event.client_payload.source_sha || inputs.source_sha }}
           persist-credentials: false
@@ -180,7 +180,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          repository: Whales-Group/digitwhale_tide_web
+          repository: Whales-Group/digitwhale_aurdaly_web
           token: ${{ secrets.SOURCE_REPO_PAT }}
           ref: ${{ github.event.client_payload.source_sha || inputs.source_sha }}
           persist-credentials: false
@@ -250,7 +250,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          repository: Whales-Group/digitwhale_tide_web
+          repository: Whales-Group/digitwhale_aurdaly_web
           token: ${{ secrets.SOURCE_REPO_PAT }}
           ref: ${{ github.event.client_payload.source_sha || inputs.source_sha }}
           persist-credentials: false
