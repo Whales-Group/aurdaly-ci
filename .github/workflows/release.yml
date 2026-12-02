@@ -33,7 +33,6 @@ jobs:
     timeout-minutes: 10
     outputs:
       release_tag: ${{ steps.tag.outputs.tag }}
-      release_id: ${{ steps.draft.outputs.id }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -63,18 +62,14 @@ jobs:
           fi
           echo "tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
       - name: Ensure release draft exists before builds
-        id: draft
         env:
           GH_TOKEN: ${{ secrets.AURDALY_RELEASES_TOKEN }}
         shell: bash
         run: |
-          test -n "$GH_TOKEN" || { echo "AURDALY_RELEASES_TOKEN is missing."; exit 1; }
           version=$(node -p "require('./src-tauri/tauri.conf.json').version")
           tag="app-v${version}"
-          repo="Whales-Group/aurdaly-releases"
           release_repo="https://github.com/Whales-Group/aurdaly-releases.git"
-          auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          if ! git -c http.extraheader="$auth_header" ls-remote --exit-code --heads "$release_repo" refs/heads/production >/dev/null 2>&1; then
+          if ! git ls-remote --exit-code --heads "$release_repo" refs/heads/production >/dev/null 2>&1; then
             seed_dir=$(mktemp -d)
             git -C "$seed_dir" init --initial-branch=production
             git -C "$seed_dir" config user.name "github-actions[bot]"
@@ -86,34 +81,17 @@ jobs:
           EOF
             git -C "$seed_dir" add README.md
             git -C "$seed_dir" commit -m "Initialize Aurdaly releases repository"
+            auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
             git -C "$seed_dir" -c http.extraheader="$auth_header" push "$release_repo" HEAD:production
           fi
-          if ! gh api "repos/$repo/git/ref/tags/$tag" >/dev/null 2>&1; then
-            production_sha=$(gh api "repos/$repo/git/ref/heads/production" --jq '.object.sha')
-            gh api --method POST "repos/$repo/git/refs" -f "ref=refs/tags/$tag" -f "sha=$production_sha" >/dev/null
-          fi
-          gh api "repos/$repo/git/ref/tags/$tag" >/dev/null
-          if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+          if ! gh release view "$tag" --repo Whales-Group/aurdaly-releases >/dev/null 2>&1; then
             gh release create "$tag" \
-              --repo "$repo" \
-              --verify-tag \
+              --repo Whales-Group/aurdaly-releases \
+              --target production \
               --draft \
               --title "Aurdaly v${version}" \
               --notes "Builds are in progress. Any successful platform installers will be attached before publication."
           fi
-          release_info=""
-          for attempt in {1..10}; do
-            release_info=$(gh release view "$tag" --repo "$repo" --json databaseId,isDraft 2>/dev/null) && break
-            sleep 2
-          done
-          test -n "$release_info" || { echo "Could not find the prepared release."; exit 1; }
-          test "$(jq -r '.isDraft' <<< "$release_info")" = "true" || {
-            echo "$tag is already published; refusing to modify it."
-            exit 1
-          }
-          release_id=$(jq -r '.databaseId' <<< "$release_info")
-          test "$release_id" != "null" && test -n "$release_id" || { echo "Could not resolve draft release ID."; exit 1; }
-          echo "id=$release_id" >> "$GITHUB_OUTPUT"
 
   desktop:
     needs: prepare-release
@@ -188,7 +166,6 @@ jobs:
         with:
           owner: Whales-Group
           repo: aurdaly-releases
-          releaseId: ${{ needs.prepare-release.outputs.release_id }}
           releaseCommitish: production
           tagName: ${{ needs.prepare-release.outputs.release_tag }}
           releaseName: Aurdaly v__VERSION__
@@ -257,20 +234,14 @@ jobs:
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print -quit)"
           test -x "$APKSIGNER" || { echo "Android apksigner was not found; refusing to publish an unverified APK."; exit 1; }
           "$APKSIGNER" verify --verbose "$SIGNED_APK"
-      - name: Upload Android APK to prepared draft
-        env:
-          GH_TOKEN: ${{ secrets.AURDALY_RELEASES_TOKEN }}
-          RELEASE_TAG: ${{ needs.prepare-release.outputs.release_tag }}
-          RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
-        run: |
-          repo=Whales-Group/aurdaly-releases
-          test "$(gh release view "$RELEASE_TAG" --repo "$repo" --json databaseId --jq '.databaseId')" = "$RELEASE_ID" || {
-            echo "Release ID changed before Android upload."
-            exit 1
-          }
-          gh release upload "$RELEASE_TAG" \
-            src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk \
-            --repo "$repo" --clobber
+      - uses: softprops/action-gh-release@v2
+        with:
+          repository: Whales-Group/aurdaly-releases
+          token: ${{ secrets.AURDALY_RELEASES_TOKEN }}
+          tag_name: ${{ needs.prepare-release.outputs.release_tag }}
+          target_commitish: production
+          draft: true
+          files: src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
 
   publish:
     needs: [prepare-release, desktop, android]
@@ -292,15 +263,10 @@ jobs:
           GH_TOKEN: ${{ secrets.AURDALY_RELEASES_TOKEN }}
           SOURCE_SHA: ${{ github.event.client_payload.source_sha || inputs.source_sha }}
           RELEASE_TAG: ${{ needs.prepare-release.outputs.release_tag }}
-          RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
         shell: bash
         run: |
           repo=Whales-Group/aurdaly-releases
           version="${RELEASE_TAG#app-v}"
-          test "$(gh release view "$RELEASE_TAG" --repo "$repo" --json databaseId --jq '.databaseId')" = "$RELEASE_ID" || {
-            echo "Release ID changed before publication."
-            exit 1
-          }
           if ! git rev-parse --verify "$RELEASE_TAG^{commit}" >/dev/null 2>&1; then
             git tag "$RELEASE_TAG" "$SOURCE_SHA"
           fi
